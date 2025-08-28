@@ -1,0 +1,19 @@
+body {
+  margin: 0;
+  font-family: sans-serif;
+  background:#111;
+  color:#fff;
+  text-align:center;
+}
+h1 { margin-top: 10px; }
+canvas {
+  background:#222;
+  border:2px solid #555;
+  margin:0 auto;
+  display:block;
+}
+kbd {
+  background:#333;
+  padding:2px 6px;
+  border-radius:3px;
+}

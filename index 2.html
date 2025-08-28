@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"/>
+<title>Stickman Runner – Neraka Jahanam</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#fff;font-family:Arial,Helvetica,sans-serif;text-align:center}
+h1{margin:10px 0 5px}
+canvas{background:#000;border:2px solid #555;display:block;margin:0 auto}
+#restartBtn{
+margin-top:10px;padding:8px 18px;font-size:16px;
+background:#f55;color:#fff;border:none;border-radius:4px;cursor:pointer
+}
+#restartBtn:hover{background:#f77}
+</style>
+</head>
+<body>
+<h1>Stickman Runner – HELL</h1>
+<canvas id="game" width="800" height="350"></canvas>
+<button id="restartBtn" style="display:none">Restart</button>
+<p>Gunakan <kbd>SPACE</kbd> untuk lompat</p>
+
+<img src="smk.jpeg" width="100" height="100">
+<img src="jr.jpeg" width="100" height="100">
+<img src="lg.jpeg" width="100" height="100">
+<img src="gr.jpeg" widht="100" height="100">
+
+<script>
+/* ============ CONFIG ============ */
+const GRAVITY = 0.6;
+const JUMP = -13;
+const SPEED = 4;
+/* ================================= */
+
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+const restartBtn = document.getElementById('restartBtn');
+
+let score = 0;
+let best = localStorage.getItem('stickBest') || 0;
+let gameOver = false;
+let frame = 0;
+let obstacles = [];
+let monsters = [];
+let particles = [];
+let fireOffset = 0;
+
+const DEVELOPER_NAMES = [
+  "1. Moko",
+  "2. Nabil Okta Romadoni",
+  "3. Rizal Candra P",
+  "4. Iqbal Hafis P",
+  "5. Ari Mei Sihran",
+  "6. Talita Sharon P",
+  "7. Lutfiana Nurmasari"
+].join("  |  ");
+
+/* ---------- AUDIO ---------- */
+function beep(f, t=0.1){
+const a=new(window.AudioContext||webkitAudioContext)();
+const o=a.createOscillator();const g=a.createGain();
+o.type='square';o.connect(g);g.connect(a.destination);
+o.frequency.value=f;g.gain.value=0.1;
+o.start();g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t);
+o.stop(a.currentTime+t);
+}
+/* --------------------------- */
+
+/* ---------- STICKMAN ---------- */
+class Stickman {
+  constructor(){
+    this.w=20;this.h=50;
+    this.x=80;
+    this.y=cvs.height-this.h-20;
+    this.velY=0;this.onGround=true;
+    this.runFrame=0;
+  }
+  jump(){
+    if(this.onGround){
+      this.velY=JUMP;
+      this.onGround=false;
+      beep(600,0.15);
+    }
+  }
+  update(){
+    this.velY+=GRAVITY;
+    this.y+=this.velY;
+    if(this.y+this.h>=cvs.height-20){
+      this.y=cvs.height-this.h-20;
+      this.velY=0;
+      this.onGround=true;
+    }
+    if(this.onGround) this.runFrame=(this.runFrame+0.3)%4;
+  }
+  draw(){
+    ctx.strokeStyle="#fff";
+    ctx.lineWidth=3;
+    const y=this.y;
+    ctx.beginPath();ctx.arc(this.x,y+10,10,0,Math.PI*2);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(this.x,y+20);ctx.lineTo(this.x,y+40);ctx.stroke();
+    const armSwing=Math.sin(this.runFrame)*10;
+    ctx.beginPath();ctx.moveTo(this.x-10,y+25+armSwing);ctx.lineTo(this.x+10,y+25-armSwing);ctx.stroke();
+    const legSwing=Math.sin(this.runFrame)*8;
+    ctx.beginPath();ctx.moveTo(this.x,y+40);ctx.lineTo(this.x-10+legSwing,y+50);
+    ctx.moveTo(this.x,y+40);ctx.lineTo(this.x+10-legSwing,y+50);ctx.stroke();
+  }
+}
+/* ------------------------------ */
+
+/* ---------- OBSTACLE (SEGITIGA) ---------- */
+class Obstacle {
+  constructor(){
+    this.w=40;this.h=50;
+    this.x=cvs.width;
+    this.y=cvs.height-this.h-20;
+  }
+  update(){this.x-=SPEED;}
+  collides(px,py){
+    const x0=this.x, x1=this.x+this.w/2, x2=this.x+this.w;
+    const y0=this.y+this.h, y1=this.y, y2=this.y+this.h;
+    const denom=(y2-y0)*(x1-x0)-(x2-x0)*(y1-y0);
+    const a=((y2-y0)*(px-x0)-(x2-x0)*(py-y0))/denom;
+    const b=((y0-y1)*(px-x0)-(x0-x1)*(py-y0))/denom;
+    const c=1-a-b;
+    return a>=0 && b>=0 && c>=0;
+  }
+  draw(){
+    ctx.fillStyle="#d63031";
+    ctx.beginPath();
+    ctx.moveTo(this.x,this.y+this.h);
+    ctx.lineTo(this.x+this.w/2,this.y);
+    ctx.lineTo(this.x+this.w,this.y+this.h);
+    ctx.closePath();ctx.fill();
+  }
+}
+/* ---------------------------------------- */
+
+/* ---------- MONSTER ---------- */
+class Monster {
+  constructor(){
+    this.r=25;
+    this.x=cvs.width;
+    this.y=cvs.height-this.r-20;
+  }
+  update(){this.x-=SPEED;}
+  collides(px,py){
+    const dx=px-(this.x);
+    const dy=py-(this.y);
+    return Math.sqrt(dx*dx+dy*dy) < this.r;
+  }
+  draw(){
+    ctx.fillStyle="#8B0000";
+    ctx.beginPath();ctx.arc(this.x,this.y,this.r,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#fff";
+    ctx.beginPath();ctx.arc(this.x-8,this.y-5,5,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(this.x+8,this.y-5,5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#000";
+    ctx.beginPath();ctx.arc(this.x-8,this.y-5,2,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(this.x+8,this.y-5,2,0,Math.PI*2);ctx.fill();
+  }
+}
+/* ----------------------------------------- */
+
+/* ---------- PARTICLE ---------- */
+class Particle {
+  constructor(x,y){
+    this.x=x;this.y=y;
+    this.vx=(Math.random()-0.5)*6;
+    this.vy=(Math.random()-0.5)*6-3;
+    this.life=30;
+  }
+  update(){
+    this.x+=this.vx;
+    this.y+=this.vy;
+    this.vy+=0.2;
+    this.life--;
+  }
+  draw(){
+    ctx.fillStyle=`rgba(255,100,100,${this.life/30})`;
+    ctx.beginPath();ctx.arc(this.x,this.y,4,0,Math.PI*2);ctx.fill();
+  }
+}
+/* ------------------------------ */
+
+const player=new Stickman();
+
+/* ---------- INPUT ---------- */
+window.addEventListener('keydown',e=>{
+  if(e.code==='Space'){
+    e.preventDefault();
+    if(!gameOver) player.jump();
+  }
+});
+restartBtn.addEventListener('click',restart);
+
+/* ---------- BACKGROUND NERAKA ---------- */
+function drawHellBG(){
+  ctx.fillStyle="#0c0c0c";
+  ctx.fillRect(0,0,cvs.width,cvs.height);
+  fireOffset+=0.8;
+  for(let i=0;i<=cvs.width;i+=25){
+    const h=20+10*Math.sin((i+fireOffset)*0.05);
+    const grd=ctx.createLinearGradient(0,cvs.height-h,0,cvs.height);
+    grd.addColorStop(0,"#ff4500");
+    grd.addColorStop(1,"#8b0000");
+    ctx.fillStyle=grd;
+    ctx.fillRect(i,cvs.height-h,25,h);
+  }
+  ctx.fillStyle="#2e0000";
+  for(let i=0;i<12;i++){
+    const x=i*70;
+    const spike=40+20*Math.sin(i*0.5);
+    ctx.beginPath();
+    ctx.moveTo(x,cvs.height-20);
+    ctx.lineTo(x+35,cvs.height-20-spike);
+    ctx.lineTo(x+70,cvs.height-20);
+    ctx.closePath();ctx.fill();
+  }
+}
+/* ---------------------------------------- */
+
+/* ---------- UPDATE ---------- */
+function update(){
+  if(gameOver) return;
+  player.update();
+  frame++;
+
+  if(frame%100===0) obstacles.push(new Obstacle());
+  if(frame%250===0) monsters.push(new Monster());
+
+  obstacles.forEach((obs,idx)=>{
+    obs.update();
+    const px=player.x+player.w/2, py=player.y+player.h;
+    if(obs.collides(px,py)){explode(); obstacles.splice(idx,1);}
+    if(obs.x+obs.w<0){obstacles.splice(idx,1); score++;}
+  });
+
+  monsters.forEach((mon,idx)=>{
+    mon.update();
+    const px=player.x+player.w/2, py=player.y+player.h;
+    if(mon.collides(px,py)){explode(); monsters.splice(idx,1);}
+    if(mon.x+mon.r<0){monsters.splice(idx,1); score+=2;}
+  });
+
+  particles.forEach((p,i)=>{p.update(); if(p.life<=0) particles.splice(i,1);});
+}
+
+function explode(){
+  gameOver=true;
+  beep(150,0.5);
+  for(let i=0;i<40;i++) particles.push(new Particle(player.x,player.y+25));
+  if(score>best){best=score;localStorage.setItem('stickBest',best);}
+  restartBtn.style.display='inline-block';
+}
+
+/* ---------- DRAW ---------- */
+function draw(){
+  drawHellBG();
+
+  ctx.fillStyle="#440000";
+  ctx.fillRect(0,cvs.height-20,cvs.width,20);
+
+  player.draw();
+  obstacles.forEach(o=>o.draw());
+  monsters.forEach(m=>m.draw());
+  particles.forEach(p=>p.draw());
+
+  ctx.fillStyle="#fff";
+  ctx.font='20px Consolas';
+  ctx.fillText(`Score: ${score}`,20,30);
+  ctx.fillText(`Best: ${best}`,20,55);
+
+  // nama developer
+  ctx.save();
+  ctx.fillStyle="#ff4500";
+  ctx.font='12px Arial';
+  ctx.textAlign='right';
+  ctx.fillText(DEVELOPER_NAMES, cvs.width-10, cvs.height-6);
+  ctx.restore();
+
+  if(gameOver){
+    ctx.fillStyle='rgba(0,0,0,0.7)';
+    ctx.fillRect(0,0,cvs.width,cvs.height);
+    ctx.fillStyle="#ff4500";
+    ctx.font='40px Consolas';
+    ctx.textAlign='center';
+    ctx.fillText('GAME OVER',cvs.width/2,cvs.height/2);
+    ctx.textAlign='left';
+  }
+}
+
+/* ---------- RESTART ---------- */
+function restart(){
+  score=0; frame=0; obstacles=[]; monsters=[]; particles=[];
+  player.y=cvs.height-player.h-20; player.velY=0; player.onGround=true;
+  gameOver=false; restartBtn.style.display='none';
+}
+
+/* ---------- LOOP ---------- */
+(function loop(){update();draw();requestAnimationFrame(loop);})();
+</script>
+</body>
+</html>
